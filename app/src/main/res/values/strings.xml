@@ -1,3 +1,17 @@
 <resources>
     <string name="app_name">Momentum</string>
+    <string name="today_label">Today</string>
+    <string name="today_habits_completed_count">%1$d of %2$d habits completed</string>
+    <string name="today_all_habits_completed">All %1$d habits done · Great momentum</string>
+    <string name="today_progress_ring_cd">Daily habit completion progress %1$d percent</string>
+    <string name="insights_chart_title">Mood vs. Habit Completion</string>
+    <string name="insights_chart_subtitle_range">Last %1$d days · %2$d mood logs</string>
+    <string name="insights_legend_mood">Mood (1–10)</string>
+    <string name="insights_legend_completion">Completion (%)</string>
+    <string name="insights_filter_all_habits">All habits</string>
+    <string name="insights_chart_tap_hint">Tap or scrub across the chart to inspect any day</string>
+    <string name="insights_chart_empty_title">Building your correlation timeline</string>
+    <string name="insights_chart_empty_body">Log your mood and habits for at least 2 days to plot how daily completion aligns with your mood.</string>
+    <string name="insights_high_impact_header">High-impact habits</string>
+    <string name="insights_high_impact_empty">Log habits and daily mood across a few more days to highlight which habits lift your mood most.</string>
 </resources>

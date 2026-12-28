@@ -13,8 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.momentum.app.data.model.Habit
 import com.momentum.app.data.model.HabitLog
 import com.momentum.app.data.model.MoodLog
+import com.momentum.app.ui.components.TodayProgressHeroCard
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -97,73 +97,13 @@ fun TodayScreen(
             }
         }
 
-        // 60% Progress Hero Ring Card
+        // Progress Hero Ring Card with Subtle Celebratory Animation
         item {
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.size(140.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val primaryColor = MaterialTheme.colorScheme.primary
-                        val outlineColor = MaterialTheme.colorScheme.outline
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawCircle(
-                                color = outlineColor,
-                                radius = size.minDimension / 2f - 6.dp.toPx(),
-                                style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                            drawArc(
-                                color = primaryColor,
-                                startAngle = -90f,
-                                sweepAngle = (progressPct / 100f) * 360f,
-                                useCenter = false,
-                                style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "$progressPct%",
-                                style = MaterialTheme.typography.displayLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 34.sp
-                            )
-                            Text(
-                                text = "Today",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = "$completedCount of $totalCount habits completed",
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
+            TodayProgressHeroCard(
+                completedCount = completedCount,
+                totalCount = totalCount,
+                progressPct = progressPct
+            )
         }
 
         // Dual Mood & Energy Cards
@@ -388,7 +328,9 @@ fun TodayScreen(
 
                     IconButton(
                         onClick = { onToggleHabit(habit.id) },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("habit_toggle_${habit.id}")
                     ) {
                         Surface(
                             shape = RoundedCornerShape(9.dp),

@@ -1,31 +1,61 @@
 package com.momentum.app.ui.screens
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.momentum.app.R
 import com.momentum.app.data.model.Habit
 import com.momentum.app.data.model.HabitImpact
 import com.momentum.app.data.model.HabitLog
 import com.momentum.app.data.model.LagWindow
 import com.momentum.app.data.model.MoodLog
 import com.momentum.app.data.model.TimeLaggedImpact
+import com.momentum.app.ui.components.HighImpactHabitOption
+import com.momentum.app.ui.components.MoodCompletionChartCard
+import com.momentum.app.ui.components.buildHighImpactOptions
+import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,6 +69,17 @@ fun InsightsScreen(
     recentLogs: List<HabitLog> = emptyList(),
     modifier: Modifier = Modifier
 ) {
+    var highlightedHabitId by remember { mutableStateOf<Long?>(null) }
+
+    val impactOptions = remember(timeLaggedImpacts, habitImpacts) {
+        buildHighImpactOptions(timeLaggedImpacts, habitImpacts)
+    }
+
+    val topLaggedInsight = remember(timeLaggedImpacts) {
+        timeLaggedImpacts.firstOrNull { it.isEnoughData && it.correlationScore > 0.25 }
+            ?: timeLaggedImpacts.firstOrNull()
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -72,10 +113,15 @@ fun InsightsScreen(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("📊", fontSize = 16.sp)
+                        Icon(
+                            imageVector = Icons.Rounded.Insights,
+                            contentDescription = "Insights overview",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -84,27 +130,31 @@ fun InsightsScreen(
         // Lag Window Selector Chips
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
+                LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(
+                    val lags = listOf(
                         LagWindow.T0_SAME_DAY to "T-0",
                         LagWindow.T1_PREVIOUS_DAY to "T-1",
                         LagWindow.T2_TWO_DAYS_PRIOR to "T-2",
                         LagWindow.TIME_OF_DAY to "By time"
-                    ).forEach { (lag, label) ->
+                    )
+                    items(lags, key = { it.first.name }) { (lag, label) ->
                         FilterChip(
                             selected = selectedLagWindow == lag,
                             onClick = { onSelectLagWindow(lag) },
                             label = { Text(label) },
-                            shape = RoundedCornerShape(50)
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("lag_chip_${lag.name}")
                         )
                     }
                 }
                 Text(
                     text = when (selectedLagWindow) {
-                        LagWindow.T1_PREVIOUS_DAY -> "T-1 compares a habit yesterday with how you felt today."
+                        LagWindow.T1_PREVIOUS_DAY -> "T-1 compares yesterday's habit completion with how you felt today."
                         LagWindow.T0_SAME_DAY -> "T-0 compares habit completion and mood on the same day."
                         LagWindow.T2_TWO_DAYS_PRIOR -> "T-2 observes residual effects from two days ago."
                         LagWindow.TIME_OF_DAY -> "Compares morning, afternoon, and evening completion."
@@ -116,195 +166,75 @@ fun InsightsScreen(
             }
         }
 
-        // Mood Trend Card
+        // Dual-Line Native Compose Canvas Chart: Daily Mood vs. Habit Completion Rate
         item {
-            ElevatedCard(
+            MoodCompletionChartCard(
+                moodLogs = moodLogs,
+                recentLogs = recentLogs,
+                activeHabits = activeHabits,
+                selectedLagWindow = selectedLagWindow,
+                timeLaggedImpacts = timeLaggedImpacts,
+                habitImpacts = habitImpacts,
+                highlightedHabitId = highlightedHabitId,
+                onSelectHighlightedHabit = { habitId -> highlightedHabitId = habitId }
+            )
+        }
+
+        // High-Impact Habits Breakdown Section
+        item {
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                shape = RoundedCornerShape(24.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Mood trend",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = "↑ +24%",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Last 30 days · 12 logged days",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.5.sp
-                    )
-
-                    // Line Chart Sparkline Canvas
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val outlineColor = MaterialTheme.colorScheme.outline
-                    val points = listOf(0.35f, 0.42f, 0.38f, 0.58f, 0.65f, 0.76f, 0.88f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(115.dp)
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val w = size.width
-                            val h = size.height
-
-                            // Horizontal reference grid lines
-                            drawLine(
-                                color = outlineColor,
-                                start = Offset(0f, h * 0.8f),
-                                end = Offset(w, h * 0.8f),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            drawLine(
-                                color = outlineColor,
-                                start = Offset(0f, h * 0.4f),
-                                end = Offset(w, h * 0.4f),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-                            )
-
-                            val stepX = w / (points.size - 1)
-                            val path = Path()
-                            points.forEachIndexed { i, pt ->
-                                val x = i * stepX
-                                val y = h * (1f - pt * 0.85f)
-                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            }
-
-                            drawPath(
-                                path = path,
-                                color = primaryColor,
-                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                            )
-
-                            // Vertex dots
-                            points.forEachIndexed { i, pt ->
-                                if (i % 2 == 1 || i == points.size - 1) {
-                                    val x = i * stepX
-                                    val y = h * (1f - pt * 0.85f)
-                                    drawCircle(color = primaryColor, radius = 4.dp.toPx(), center = Offset(x, y))
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        listOf("Oct 26", "Nov 3", "Nov 10", "Nov 24").forEach { dateStr ->
-                            Text(
-                                text = dateStr,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = stringResource(R.string.insights_high_impact_header),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Tap to highlight on chart",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
             }
         }
 
-        // Habit Correlation Card
-        item {
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (impactOptions.isEmpty()) {
+            item {
+                ElevatedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    shape = RoundedCornerShape(18.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Move 20 min → Mood",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = "T-1",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
                     Text(
-                        text = "Associated with +0.8 mood points the next day",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 13.5.sp
+                        text = stringResource(R.string.insights_high_impact_empty),
+                        modifier = Modifier.padding(18.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    // Linear track
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.outline)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.72f)
-                                .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("6 matched days", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
-                        Text("Association, not proof", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
-                    }
                 }
+            }
+        } else {
+            items(impactOptions, key = { it.habit.id }) { option ->
+                val isHighlighted = highlightedHabitId == option.habit.id
+                HighImpactHabitCard(
+                    option = option,
+                    lagLabel = when (selectedLagWindow) {
+                        LagWindow.T0_SAME_DAY -> "T-0"
+                        LagWindow.T1_PREVIOUS_DAY -> "T-1"
+                        LagWindow.T2_TWO_DAYS_PRIOR -> "T-2"
+                        LagWindow.TIME_OF_DAY -> "AM"
+                    },
+                    isHighlighted = isHighlighted,
+                    onClick = {
+                        highlightedHabitId = if (isHighlighted) null else option.habit.id
+                    }
+                )
             }
         }
 
@@ -324,7 +254,12 @@ fun InsightsScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Text("✦", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Column {
                         Text(
                             text = "CONTEXT INSIGHT",
@@ -334,7 +269,8 @@ fun InsightsScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Your energy was higher on active days, especially in the morning.",
+                            text = topLaggedInsight?.naturalLanguageInsight
+                                ?: "Keep logging habits and daily mood to surface which routines most reliably lift your day.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -345,6 +281,8 @@ fun InsightsScreen(
 
         // Data Sufficiency Card
         item {
+            val loggedDaysCount = moodLogs.size
+            val remainingForBaseline = (5 - loggedDaysCount).coerceAtLeast(0)
             ElevatedCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.elevatedCardColors(
@@ -365,12 +303,153 @@ fun InsightsScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "3 more matched days will make this pattern more reliable. Patterns appear only after 5 dual-observation days.",
+                        text = if (remainingForBaseline > 0) {
+                            "$remainingForBaseline more mood-logged days will sharpen these patterns. Reliable correlations require 5+ dual-observation days."
+                        } else {
+                            "Tracking $loggedDaysCount mood-logged days across ${activeHabits.size} active habits. Correlations reflect association, not causation."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.5.sp
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HighImpactHabitCard(
+    option: HighImpactHabitOption,
+    lagLabel: String,
+    isHighlighted: Boolean,
+    onClick: () -> Unit
+) {
+    val delta = option.deltaScore
+    val formattedDelta = String.format(Locale.getDefault(), "%.1f", abs(delta))
+    val impactSummary = when {
+        option.matchedDays < 2 -> "Needs more paired mood & habit days (${option.matchedDays} logged)"
+        delta >= 0.15 -> "Associated with +$formattedDelta mood points"
+        delta <= -0.15 -> "Associated with -$formattedDelta mood points"
+        else -> "Neutral mood difference across logged days"
+    }
+    val barFraction = (abs(delta) / 2.5).toFloat().coerceIn(0.08f, 1f)
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("impact_habit_card_${option.habit.id}"),
+        color = if (isHighlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        border = if (isHighlighted) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        shadowElevation = 2.dp,
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (option.isHighImpact) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "High impact habit",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = "${option.habit.name} → Mood",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (option.isHighImpact) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    }
+                ) {
+                    Text(
+                        text = if (option.isHighImpact) "$lagLabel · High Impact" else lagLabel,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (option.isHighImpact) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Text(
+                text = impactSummary,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (delta >= 0.15) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.5.sp
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.outline)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(barFraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (delta >= 0.15) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.secondary
+                        )
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${option.matchedDays} matched days",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp
+                )
+                Text(
+                    text = if (isHighlighted) "Highlighted on chart" else "Association, not proof",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp
+                )
             }
         }
     }
